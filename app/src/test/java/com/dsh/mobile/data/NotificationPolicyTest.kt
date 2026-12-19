@@ -12,6 +12,24 @@ import org.junit.Test
  * 这里对每个函数做：分语义组覆盖 + 全组合真值表穷举。
  */
 class NotificationPolicyTest {
+    @Test
+    fun concurrentSessionsDoNotShareAnIntentOrAnApproval() {
+        assertEquals("Aa".hashCode(), "BB".hashCode())
+        assertTrue(AlertKey.session("Aa") != AlertKey.session("BB"))
+        assertTrue(AlertKey.approval("Aa", "1") != AlertKey.approval("BB", "1"))
+        assertTrue(AlertKey.approval("a:b", "c") != AlertKey.approval("a", "b:c"))
+    }
+
+    @Test
+    fun resolvingAnOldApprovalCannotRemoveANewerAlert() {
+        val pending = (0..100).map { AlertKey.approval("session", it.toString()) }.toMutableSet()
+        pending.add(AlertKey.question("session"))
+        pending.add(AlertKey.completion("session"))
+        pending.remove(AlertKey.approval("session", "0"))
+        assertEquals(102, pending.size)
+        assertTrue(AlertKey.approval("session", "100") in pending)
+    }
+
 
     // ---- shouldNotifyApproval：总开关关 → 恒 false ----
 

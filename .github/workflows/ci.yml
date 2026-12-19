@@ -49,8 +49,8 @@ jobs:
         uses: gradle/actions/wrapper-validation@v6
       - name: Make gradlew executable
         run: chmod +x gradlew
-      - name: Assemble debug APK
-        run: ./gradlew assembleDebug --no-daemon --console=plain
+      - name: Assemble debug APK and check notification routing
+        run: ./gradlew assembleDebug testDebugUnitTest --tests com.dsh.mobile.data.NotificationPolicyTest --no-daemon --console=plain
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

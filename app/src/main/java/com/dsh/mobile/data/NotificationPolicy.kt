@@ -19,3 +19,11 @@ internal fun shouldNotifyCompletion(
     notifyCompletion: Boolean,
     appInForeground: Boolean,
 ): Boolean = backgroundNotify && notifyCompletion && !appInForeground
+
+/** Stable across retries. The length prefix keeps IDs containing separators distinct. */
+internal object AlertKey {
+    fun session(id: String) = "session:$id"
+    fun approval(id: String, request: String) = "approval:${id.length}:$id:$request"
+    fun question(id: String) = "question:$id"
+    fun completion(id: String) = "completion:$id"
+}

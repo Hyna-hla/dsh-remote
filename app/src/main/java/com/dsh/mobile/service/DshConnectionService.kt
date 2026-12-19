@@ -13,6 +13,7 @@ import com.dsh.mobile.data.HostProfile
 import com.dsh.mobile.data.PairingCoordinator
 import com.dsh.mobile.data.SettingsStore
 import com.dsh.mobile.data.TokenUsageWatcher
+import com.dsh.mobile.data.AlertKey
 import com.dsh.mobile.data.shouldNotifyApproval
 import com.dsh.mobile.data.shouldNotifyCompletion
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
  * App 在前台时不重复通知（会话页已有横幅）。
  */
 class DshConnectionService : Service() {
+    private companion object { const val ALERT_ID = 1000 }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watcher: DshConnection? = null
@@ -39,7 +41,6 @@ class DshConnectionService : Service() {
     private var eventsJob: Job? = null
     private var stateJob: Job? = null
     private var pairingJob: Job? = null
-    private var notificationSeq = 0
 
     /** 会话活跃状态（运行中→空闲迁移触发完成通知） */
     private val sessionActive = mutableMapOf<String, Boolean>()
@@ -47,8 +48,8 @@ class DshConnectionService : Service() {
     /** 审批/问答去重 */
     private val seenApprovals = mutableSetOf<String>()
     private val seenQuestions = mutableSetOf<String>()
-    /** trackKey → 通知 id：审批/问答横幅在 Resolved 时按 key 取消，防止托盘残留 */
-    private val notificationIds = mutableMapOf<String, Int>()
+    // Android 按 (tag, id) 管理通知，完成提醒不计入待办。
+    private val pendingTags = mutableSetOf<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,7 +119,9 @@ class DshConnectionService : Service() {
                     watcher = null
                     seenApprovals.clear()
                     seenQuestions.clear()
-                    notificationIds.clear()
+                    pendingTags.forEach { notificationManager().cancel(it, ALERT_ID) }
+                    pendingTags.clear()
+                    WidgetState.pushPending(this@DshConnectionService, 0)
                     sessionActive.clear()
                     completionJobs.values.forEach { it.cancel() }
                     completionJobs.clear()
@@ -173,7 +176,8 @@ class DshConnectionService : Service() {
                 TokenUsageWatcher.onSessionEvent(event.sessionId, event.event)
 
             is DshConnection.Event.ApprovalRequested -> {
-                if (!seenApprovals.add(event.approvalId)) return
+                val tag = AlertKey.approval(event.sessionId, event.approvalId)
+                if (!seenApprovals.add(tag)) return
                 // 分渠道开关：审批/问答渠道关闭时不弹横幅（去重照常消费，避免重复请求刷屏）
                 val settings = SettingsStore(this@DshConnectionService)
                 if (!shouldNotifyApproval(
@@ -187,15 +191,13 @@ class DshConnectionService : Service() {
                     "DSH 需要你的审批",
                     "工具「" + event.toolName + "」请求执行权限" + reason,
                     event.sessionId,
-                    trackKey = "a:${event.sessionId}:${event.approvalId}",
+                    trackKey = tag,
                 )
             }
             is DshConnection.Event.ApprovalResolved -> {
-                seenApprovals.remove(event.approvalId)
-                notificationIds.remove("a:${event.sessionId}:${event.approvalId}")?.let {
-                    notificationManager().cancel(it)
-                }
-                WidgetState.pushPending(this, notificationIds.size)
+                val tag = AlertKey.approval(event.sessionId, event.approvalId)
+                seenApprovals.remove(tag)
+                resolveAlert(tag)
             }
 
             is DshConnection.Event.QuestionRequested -> {
@@ -214,15 +216,12 @@ class DshConnectionService : Service() {
                     if (first != null) "「" + first + "」等 " + event.questions.size + " 个问题等待回答"
                     else "有 " + event.questions.size + " 个问题等待回答",
                     event.sessionId,
-                    trackKey = "q:${event.sessionId}",
+                    trackKey = AlertKey.question(event.sessionId),
                 )
             }
             is DshConnection.Event.QuestionResolved -> {
                 seenQuestions.remove(event.sessionId)
-                notificationIds.remove("q:${event.sessionId}")?.let {
-                    notificationManager().cancel(it)
-                }
-                WidgetState.pushPending(this, notificationIds.size)
+                resolveAlert(AlertKey.question(event.sessionId))
             }
 
             is DshConnection.Event.SessionStatus ->
@@ -268,17 +267,25 @@ class DshConnectionService : Service() {
     private fun notificationManager(): NotificationManager =
         getSystemService(NotificationManager::class.java)
 
+    private fun resolveAlert(tag: String) {
+        notificationManager().cancel(tag, ALERT_ID)
+        pendingTags.remove(tag)
+        WidgetState.pushPending(this, pendingTags.size)
+    }
+
     private fun postAlert(
         title: String,
         text: String,
-        sessionId: String? = null,
+        sessionId: String,
         channelId: String = DshApplication.CHANNEL_APPROVALS,
         trackKey: String? = null,
     ) {
         val manager = notificationManager()
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            if (sessionId != null) putExtra("open_session", sessionId)
+            // Intent extras alone do not distinguish PendingIntents (minSdk 29).
+            identifier = AlertKey.session(sessionId)
+            putExtra("open_session", sessionId)
         }
         val notification = Notification.Builder(this, channelId)
             .setContentTitle(title)
@@ -288,17 +295,16 @@ class DshConnectionService : Service() {
             .setPriority(Notification.PRIORITY_HIGH)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    this, (1000 + sessionId.hashCode()).coerceAtLeast(0),
+                    this, ALERT_ID,
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             )
             .build()
-        val id = 1000 + (notificationSeq++ % 100)
-        manager.notify(id, notification)
-        if (trackKey != null) notificationIds[trackKey] = id
-        // 待办数同步到桌面小部件（审批/问答横幅的活动计数）
-        WidgetState.pushPending(this, notificationIds.size)
+        manager.notify(trackKey ?: AlertKey.completion(sessionId), ALERT_ID, notification)
+        if (trackKey != null && pendingTags.add(trackKey)) {
+            WidgetState.pushPending(this, pendingTags.size)
+        }
     }
 
     override fun onDestroy() {
