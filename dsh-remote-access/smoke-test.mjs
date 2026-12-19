@@ -30,14 +30,17 @@ function makeWebServer() {
   return server;
 }
 
+const cleanup = [];
 const ctx = {
   webServer: makeWebServer(),
   get(key) {
     if (key === "tools") return null;
     return undefined;
   },
-  effect() {
-    return () => {};
+  effect(setup) {
+    const dispose = setup();
+    if (typeof dispose === "function") cleanup.push(dispose);
+    return dispose;
   },
 };
 
@@ -827,5 +830,6 @@ test("M2 离线同步：sync/pending 拉取 + ACK 清除", async () => {
 
 test.after(() => {
   srv.close();
+  for (const dispose of cleanup.reverse()) dispose();
   rmSync(home, { recursive: true, force: true });
 });

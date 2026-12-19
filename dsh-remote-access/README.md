@@ -1,6 +1,6 @@
 # dsh-remote-access
 
-DSH 远程互信认证插件（v2.4.1）。设置页「远程控制」与安卓 App「DSH Remote」配对使用：**只做远程互信**——配对码快速配对、首次配对确认（旧式兜底）、已配对设备管理、公网域名信任白名单（v2.4.1）、主机设备信息、只读目录/文件辅助、MCP 枚举、远程通道 Bearer token 鉴权。
+DSH 远程互信认证插件（v2.5.1）。设置页「远程控制」与安卓 App「DSH Remote」配对使用：**只做远程互信**——配对码快速配对、首次配对确认（旧式兜底）、已配对设备管理、公网域名信任白名单（v2.4.1）、主机设备信息、只读目录/文件辅助、MCP 枚举、远程通道 Bearer token 鉴权。
 
 > v2.0.0 起移除：微信 iLink 桥（扫码登录、微信遥控、审批回传）与 cpolar 隧道供应（一键安装/注册/authtoken/隧道管理），以及配套的二维码生成路由。公网访问请自行使用任意内网穿透工具（cpolar / cloudflared / ZeroTier / 自建隧道等），把 DSH 端口映射到公网后填入 App——通道鉴权对任意隧道同样生效。
 
@@ -12,9 +12,10 @@ bundle 形态：把本包加入 profile 即随 DSH web 启动。
 # 方式一：从 npm 安装（发布到 npm 后）
 dsh plugin --profile web add dsh-remote-access
 
-# 方式二：本地打包 tgz 安装
+# 方式二：在 dsh-remote-access 目录中安装构建工具，打包后安装
+npm ci --legacy-peer-deps
 npm pack
-dsh plugin --profile web add ./dsh-remote-access-2.4.1.tgz
+dsh plugin --profile web add ./dsh-remote-access-2.5.1.tgz
 ```
 
 无任何运行时依赖（v1.x 的 qrcode 依赖已随微信桥/隧道移除）；运行时 peer 依赖（`@deepseek-ai/cordis` / `@deepseek-ai/dsh` / `@deepseek-ai/dsh-tools`）由 DSH 宿主提供。

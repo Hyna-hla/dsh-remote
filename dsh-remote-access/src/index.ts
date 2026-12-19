@@ -570,6 +570,7 @@ export const apply = (ctx) => {
     pendingTimer = null;
     pendingPair = null;
   };
+  disposers.push(clearPending);
 
   reg({
     kind: "exact",

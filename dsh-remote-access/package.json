@@ -43,7 +43,9 @@
     "@deepseek-ai/dsh-tools": "^0.0.1-rc.1"
   },
   "devDependencies": {
-
+    "@types/node": "22.20.8",
+    "esbuild": "0.27.3",
+    "typescript": "5.9.3"
   },
   "license": "MIT"
 }

@@ -17,12 +17,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install deps
-        # 仓库暂无 package-lock.json（本地 npm 网络受限未能生成），用 npm install（幂等）
-        run: npm install
+      # DSH provides the runtime peers. Only install the pinned build toolchain.
+      - name: Install build tools
+        run: npm ci --legacy-peer-deps
       - name: Build (src → lib)
         run: npm run build
-      - name: Test on built output (smoke 12/12)
+      - name: Test built plugin
         run: npm test
       # prepack 生命周期会再跑 typecheck+build+test 并产出 tgz
       - name: Pack
